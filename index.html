@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a1a1a">
+<title>蜘蛛人擺盪過城市</title>
+<style>
+  :root {
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #1a1a1a;
+    font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  #gameCanvas {
+    position: fixed;
+    top: 0; left: 0;
+    display: block;
+    background: linear-gradient(to bottom, #4a90d9 0%, #a8d0e8 60%, #c8dce8 100%);
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  #ui {
+    position: fixed;
+    top: max(12px, var(--sat));
+    left: 0; right: 0;
+    pointer-events: none;
+    color: #fff;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+    box-sizing: border-box;
+    padding: 0 max(16px, var(--sal)) 0 max(16px, var(--sal));
+    padding-right: max(16px, var(--sar));
+  }
+  #score {
+    font-size: clamp(16px, 4.5vw, 24px);
+    font-weight: bold;
+  }
+  #best {
+    font-size: clamp(11px, 3vw, 15px);
+    opacity: 0.85;
+  }
+  #hint {
+    position: fixed;
+    bottom: max(20px, var(--sab));
+    left: 0; right: 0;
+    text-align: center;
+    color: #fff;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+    font-size: clamp(12px, 3.2vw, 16px);
+    padding: 0 max(20px, var(--sal)) 0 max(20px, var(--sar));
+    pointer-events: none;
+  }
+  #overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.55);
+    color: #fff;
+    text-align: center;
+    font-family: inherit;
+    padding: max(24px, var(--sat)) max(24px, var(--sar)) max(24px, var(--sab)) max(24px, var(--sal));
+  }
+  #overlay h1 {
+    font-size: clamp(22px, 6vw, 34px);
+    margin: 0 0 8px 0;
+    text-shadow: 0 3px 6px rgba(0,0,0,0.5);
+  }
+  #overlay p {
+    margin: 6px 0;
+    font-size: clamp(13px, 3.6vw, 17px);
+    opacity: 0.9;
+    max-width: 32em;
+  }
+  #overlay button {
+    margin-top: 20px;
+    padding: clamp(11px, 3vw, 14px) clamp(26px, 7vw, 36px);
+    font-size: clamp(15px, 4vw, 18px);
+    font-weight: bold;
+    border: none;
+    border-radius: 30px;
+    background: linear-gradient(180deg, #ff4757, #c0392b);
+    color: #fff;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+    cursor: pointer;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  #overlay.hidden { display: none; }
+
+  /* 極窄螢幕（小型手機直向）微調 */
+  @media (max-width: 360px) {
+    #hint { font-size: 12px; bottom: max(14px, var(--sab)); }
+    #overlay p { font-size: 13px; }
+  }
+
+  /* 橫向手機：畫面矮，overlay 文字與間距壓縮，避免溢出 */
+  @media (orientation: landscape) and (max-height: 480px) {
+    #overlay h1 { font-size: clamp(18px, 5vw, 24px); margin-bottom: 4px; }
+    #overlay p { font-size: 12px; margin: 3px 0; }
+    #overlay button { margin-top: 10px; padding: 8px 22px; font-size: 14px; }
+    #hint { bottom: max(10px, var(--sab)); font-size: 11px; }
+    #ui { top: max(6px, var(--sat)); }
+    #score { font-size: 16px; }
+    #best { font-size: 11px; }
+  }
+
+  /* 平板以上：放大文字與按鈕，行寬也稍微收窄以利閱讀 */
+  @media (min-width: 700px) {
+    #hint { font-size: 16px; }
+    #overlay p { max-width: 30em; }
+  }
+
+  /* 直向偏窄但螢幕物理尺寸大（平板直向）：適度放大 UI */
+  @media (min-width: 500px) and (orientation: portrait) {
+    #score { font-size: 24px; }
+    #best { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui">
+  <div id="score">距離：0 m</div>
+  <div id="best">最佳：0 m</div>
+</div>
+<div id="hint">按住畫面射出蜘蛛絲擺盪，放開手指飛越下一棟大樓</div>
+
+<div id="overlay">
+  <h1>蜘蛛人擺盪過城市</h1>
+  <p>按住畫面射出蜘蛛絲，順著擺盪的力道放開手指起跳</p>
+  <p>落在下一棟大樓上才能存活，掉進縫隙就結束囉</p>
+  <button id="startBtn">開始遊戲</button>
+</div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var box = document.getElementById('errBox');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'errBox';
+    box.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#c0392b;color:#fff;' +
+      'font:12px/1.5 monospace;padding:10px;white-space:pre-wrap;max-height:60%;overflow:auto;';
+    document.body.appendChild(box);
+  }
+  box.textContent += '錯誤: ' + e.message + '  (第 ' + e.lineno + ' 行)\n';
+});
+
+(function () {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    document.body.innerHTML = '<p style="color:#fff;padding:20px;">此瀏覽器不支援 Canvas，無法執行遊戲。</p>';
+    return;
+  }
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const hintEl = document.getElementById('hint');
+
+  let W, H, DPR;
+  function resize() {
+    // 用 visualViewport 取得實際可視尺寸（手機瀏覽器網址列縮放時較準確）
+    const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2.5); // 限制上限避免過度耗能
+    W = vw;
+    H = vh;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function () { setTimeout(resize, 150); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', resize);
+  }
+
+  // ---------- 遊戲常數 ----------
+  const GRAVITY = 1500;          // px/s^2
+  const ROPE_MAX_LEN = 260;      // 最長蜘蛛絲
+  const ROPE_MIN_LEN = 60;
+  const ANCHOR_HEIGHT_ABOVE = 340; // 錨點在鏡頭上方多高處(供瞄準用)
+  const PLAYER_RADIUS = 10;
+  const GROUND_Y_OFFSET = 60;    // 建築物底部離畫面底部
+  const CAM_LERP = 0.12;
+
+  // ---------- 狀態 ----------
+  let state = 'menu'; // menu | ready | swinging | flying | dead
+  let buildings = [];
+  let camX = 0;
+  let camY = 0;
+  let distance = 0;
+  let best = 0;
+  try { best = parseFloat(localStorage.getItem('spiderswing_best') || '0'); } catch (e) { best = 0; }
+
+  let player = { x: 0, y: 0, vx: 0, vy: 0, angle: 0 };
+  let rope = { anchorX: 0, anchorY: 0, length: 0, angle: 0, angVel: 0, active: false };
+
+  let pointerDown = false;
+  let lastTime = 0;
+
+  // ---------- 建築物產生 ----------
+  function buildingColor(seed) {
+    const palette = ['#7a8ba0', '#8a9bb0', '#6f8296', '#94a6ba', '#5f7488'];
+    return palette[seed % palette.length];
+  }
+
+  function genBuildings(startX) {
+    // 產生一段建築物序列，包含空隙
+    let x = startX;
+    let idx = buildings.length;
+    for (let i = 0; i < 6; i++) {
+      const width = 90 + Math.random() * 70;
+      const height = 140 + Math.random() * 260;
+      const gap = 70 + Math.min(160, distance * 0.25) + Math.random() * 60;
+      buildings.push({
+        x: x,
+        width: width,
+        height: height,
+        color: buildingColor(idx + i),
+        scored: false
+      });
+      x += width + gap;
+    }
+    return x;
+  }
+
+  function initGame() {
+    buildings = [];
+    distance = 0;
+    let startX = 0;
+    // 起始平台，寬一點方便站
+    buildings.push({ x: startX, width: 220, height: 220, color: buildingColor(0), scored: true });
+    let nextX = startX + 220;
+    nextX = genBuildingsFrom(nextX);
+
+    const first = buildings[0];
+    player.x = first.x + first.width - 30;
+    player.y = H - GROUND_Y_OFFSET - first.height - PLAYER_RADIUS;
+    player.vx = 0;
+    player.vy = 0;
+    player.angle = 0;
+
+    rope.active = false;
+    state = 'ready';
+    camX = 0;
+    camY = 0;
+  }
+
+  function genBuildingsFrom(x) {
+    let idx = buildings.length;
+    for (let i = 0; i < 8; i++) {
+      const width = 90 + Math.random() * 70;
+      const height = 130 + Math.random() * 250;
+      const gapBase = 90 + Math.min(170, distance * 0.15);
+      const gap = gapBase + Math.random() * 70;
+      buildings.push({
+        x: x,
+        width: width,
+        height: height,
+        color: buildingColor(idx + i),
+        scored: false
+      });
+      x += width + gap;
+    }
+    return x;
+  }
+
+  function ensureBuildingsAhead() {
+    const last = buildings[buildings.length - 1];
+    if (last.x + last.width - camX < W * 3) {
+      genBuildingsFrom(last.x + last.width + 90 + Math.random() * 80);
+    }
+  }
+
+  function groundYFor(b) {
+    return H - GROUND_Y_OFFSET - b.height;
+  }
+
+  // ---------- 找最近的可勾錨點 ----------
+  function findAnchor() {
+    // 錨點：畫面前方建築物的頂部邊緣附近，取player前方一段距離內、y在合理擺盪半徑內的點
+    let best = null;
+    let bestScore = Infinity;
+    for (const b of buildings) {
+      const bx = b.x + b.width / 2;
+      const by = groundYFor(b) - 6;
+      const dx = bx - player.x;
+      const dy = by - player.y;
+      if (dx < -40) continue; // 已經在後方太多，不考慮
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < ROPE_MIN_LEN * 0.5 || dist > ROPE_MAX_LEN * 1.6) continue;
+      // 偏好在前方、距離適中的點
+      const score = dist + Math.max(0, -dx) * 0.5;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: bx, y: by };
+      }
+    }
+    if (!best) {
+      // 找不到合適大樓頂端，就用固定上方虛擬錨點（城市上空的管線/直升機軌之類）
+      best = { x: player.x + 160, y: player.y - ANCHOR_HEIGHT_ABOVE * 0.55 };
+    }
+    return best;
+  }
+
+  // ---------- 輸入 ----------
+  function onDown() {
+    if (state === 'ready') {
+      state = 'flying-start';
+      player.vx = 260;
+      player.vy = -60;
+      attachRope();
+    } else if (state === 'flying' || state === 'flying-start') {
+      attachRope();
+    }
+    pointerDown = true;
+  }
+
+  function attachRope() {
+    const anchor = findAnchor();
+    const dx = player.x - anchor.x;
+    const dy = player.y - anchor.y;
+    let len = Math.sqrt(dx * dx + dy * dy);
+    len = Math.max(ROPE_MIN_LEN, Math.min(ROPE_MAX_LEN, len));
+    rope.anchorX = anchor.x;
+    rope.anchorY = anchor.y;
+    rope.length = len;
+    rope.angle = Math.atan2(player.y - anchor.y, player.x - anchor.x);
+    // 角速度由目前線速度換算切線分量
+    const radialX = Math.cos(rope.angle), radialY = Math.sin(rope.angle);
+    const tangX = -radialY, tangY = radialX;
+    const tangentSpeed = player.vx * tangX + player.vy * tangY;
+    rope.angVel = tangentSpeed / len;
+    rope.active = true;
+    state = 'swinging';
+  }
+
+  function onUp() {
+    pointerDown = false;
+    if (state === 'swinging') {
+      // 放開：轉換角速度為線速度
+      const radialX = Math.cos(rope.angle), radialY = Math.sin(rope.angle);
+      const tangX = -radialY, tangY = radialX;
+      const speed = rope.angVel * rope.length;
+      player.vx = tangX * speed;
+      player.vy = tangY * speed;
+      rope.active = false;
+      state = 'flying';
+    }
+  }
+
+  canvas.addEventListener('mousedown', onDown);
+  canvas.addEventListener('mouseup', onUp);
+  canvas.addEventListener('touchstart', function (e) { e.preventDefault(); onDown(); }, { passive: false });
+  canvas.addEventListener('touchend', function (e) { e.preventDefault(); onUp(); }, { passive: false });
+
+  // ---------- 物理更新 ----------
+  function update(dt) {
+    if (state === 'dead') return;
+
+    if (state === 'flying-start') {
+      state = 'flying';
+    }
+
+    if (state === 'swinging' && rope.active) {
+      // 鐘擺運動方程： angAccel = -(g / L) * sin(angle - PI/2) 的等效寫法
+      const angAccel = -(GRAVITY / rope.length) * Math.cos(rope.angle);
+      rope.angVel += angAccel * dt;
+      rope.angVel *= 0.999; // 些微阻尼
+      rope.angle += rope.angVel * dt;
+
+      player.x = rope.anchorX + Math.cos(rope.angle) * rope.length;
+      player.y = rope.anchorY + Math.sin(rope.angle) * rope.length;
+
+      // 若擺盪過猛甩到接近繩索正上方，強制放開避免詭異翻轉
+      if (rope.angle < -Math.PI * 0.98 || rope.angle > -0.02 && rope.angle < 0.02 && rope.angVel === 0) {
+        // no-op safeguard
+      }
+    } else if (state === 'flying' || state === 'flying-start') {
+      player.vy += GRAVITY * dt;
+      player.x += player.vx * dt;
+      player.y += player.vy * dt;
+    }
+
+    // 角色旋轉視覺（依速度方向）
+    if (state === 'swinging') {
+      player.angle = rope.angle + Math.PI / 2;
+    } else {
+      player.angle = Math.atan2(player.vy, player.vx) * 0.6;
+    }
+
+    // 碰撞檢查：與建築物頂部
+    checkLanding();
+
+    // 掉出畫面下方 = 死亡
+    if (player.y - camY > H + 100) {
+      state = 'dead';
+      finalizeScore();
+    }
+
+    distance = Math.max(distance, Math.floor((player.x - buildings[0].x) / 12));
+
+    // 攝影機跟隨
+    const targetCamX = player.x - W * 0.32;
+    const targetCamY = 0;
+    camX += (targetCamX - camX) * CAM_LERP;
+    camY += (targetCamY - camY) * CAM_LERP;
+
+    ensureBuildingsAhead();
+
+    scoreEl.textContent = '距離：' + distance + ' m';
+  }
+
+  function checkLanding() {
+    if (state !== 'flying' && state !== 'flying-start') return;
+    if (player.vy < 0) return; // 上升階段不落地
+    for (const b of buildings) {
+      const gy = groundYFor(b);
+      const left = b.x, right = b.x + b.width;
+      if (player.x + PLAYER_RADIUS > left && player.x - PLAYER_RADIUS < right) {
+        if (player.y + PLAYER_RADIUS >= gy && player.y + PLAYER_RADIUS <= gy + 40) {
+          player.y = gy - PLAYER_RADIUS;
+          player.vy = 0;
+          player.vx *= 0.35;
+          state = 'ready';
+          if (!b.scored) {
+            b.scored = true;
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  function finalizeScore() {
+    if (distance > best) {
+      best = distance;
+      try { localStorage.setItem('spiderswing_best', String(best)); } catch (e) {}
+    }
+    bestEl.textContent = '最佳：' + best + ' m';
+    showOverlay('墜落了！', '距離：' + distance + ' m　最佳：' + best + ' m', '再玩一次');
+  }
+
+  // ---------- 繪圖 ----------
+  function drawSkylineBackdrop() {
+    // 遠景剪影，做視差
+    ctx.save();
+    const parX = camX * 0.35;
+    ctx.fillStyle = 'rgba(90, 110, 130, 0.55)';
+    const stepBack = 140;
+    const startIdx = Math.floor(parX / stepBack) - 2;
+    for (let i = startIdx; i < startIdx + 14; i++) {
+      const bx = i * stepBack - parX;
+      const bw = 70;
+      const bh = 120 + ((i * 977) % 180);
+      ctx.fillRect(bx, H - GROUND_Y_OFFSET - bh - camY, bw, bh + 200);
+    }
+    ctx.restore();
+  }
+
+  function drawGround() {
+    ctx.fillStyle = '#3a3f45';
+    ctx.fillRect(0, H - GROUND_Y_OFFSET - camY, W, GROUND_Y_OFFSET + 200);
+  }
+
+  function drawBuildings() {
+    for (const b of buildings) {
+      const sx = b.x - camX;
+      if (sx + b.width < -50 || sx > W + 50) continue;
+      const gy = groundYFor(b) - camY;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(sx, gy, b.width, H);
+      // 窗戶
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      const cols = Math.max(2, Math.floor(b.width / 24));
+      const rows = Math.max(2, Math.floor(b.height / 28));
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if ((r + c) % 3 === 0) continue;
+          ctx.fillRect(sx + 8 + c * 22, gy + 12 + r * 26, 10, 14);
+        }
+      }
+      // 頂部邊緣線
+      ctx.fillStyle = 'rgba(0,0,0,0.15)';
+      ctx.fillRect(sx, gy, b.width, 4);
+    }
+  }
+
+  function drawRope() {
+    if (!rope.active) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(rope.anchorX - camX, rope.anchorY - camY);
+    ctx.lineTo(player.x - camX, player.y - camY);
+    ctx.stroke();
+    // 錨點小圓
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.arc(rope.anchorX - camX, rope.anchorY - camY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawAimLine() {
+    if (state !== 'ready' && state !== 'flying' && state !== 'flying-start') return;
+    const anchor = findAnchor();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(player.x - camX, player.y - camY);
+    ctx.lineTo(anchor.x - camX, anchor.y - camY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlayer() {
+    const px = player.x - camX;
+    const py = player.y - camY;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(player.angle);
+
+    // 身體（紅衣藍褲的簡化人形，呼應截圖）
+    ctx.strokeStyle = '#1b1b1b';
+    ctx.lineWidth = 3;
+
+    // 頭
+    ctx.fillStyle = '#c0392b';
+    ctx.beginPath();
+    ctx.arc(0, -18, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 身體(紅)
+    ctx.strokeStyle = '#c0392b';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 6);
+    ctx.stroke();
+
+    // 手臂舉起抓繩
+    ctx.strokeStyle = '#c0392b';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(-14, -22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(10, -14);
+    ctx.stroke();
+
+    // 腿(藍)
+    ctx.strokeStyle = '#1f3a93';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(-9, 20);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(9, 20);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    drawSkylineBackdrop();
+    drawGround();
+    drawBuildings();
+    drawAimLine();
+    drawRope();
+    drawPlayer();
+  }
+
+  // ---------- 主迴圈 ----------
+  function loop(t) {
+    if (!lastTime) lastTime = t;
+    let dt = (t - lastTime) / 1000;
+    lastTime = t;
+    dt = Math.min(dt, 0.033); // 避免分頁切換造成大跳動
+
+    if (state !== 'dead' && state !== 'menu') {
+      update(dt);
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function showOverlay(title, sub, btnText) {
+    overlay.querySelector('h1').textContent = title;
+    const p = overlay.querySelector('p');
+    p.textContent = sub;
+    // 移除多餘段落
+    Array.from(overlay.querySelectorAll('p')).slice(1).forEach(el => el.remove());
+    startBtn.textContent = btnText;
+    overlay.classList.remove('hidden');
+  }
+
+  startBtn.addEventListener('click', function () {
+    overlay.classList.add('hidden');
+    initGame();
+    lastTime = 0;
+  });
+
+  bestEl.textContent = '最佳：' + best + ' m';
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
