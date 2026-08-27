@@ -73,6 +73,8 @@
     text-align: center;
     font-family: inherit;
     padding: max(24px, var(--sat)) max(24px, var(--sar)) max(24px, var(--sab)) max(24px, var(--sal));
+    overflow-y: auto;
+    box-sizing: border-box;
   }
   #overlay h1 {
     font-size: clamp(22px, 6vw, 34px);
@@ -100,6 +102,109 @@
     min-width: 44px;
   }
   #overlay.hidden { display: none; }
+  .hidden { display: none !important; }
+
+  #scoreEntryRow {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    width: min(320px, 84vw);
+  }
+  #nameInput {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    font-size: 15px;
+    border-radius: 10px;
+    border: none;
+    outline: none;
+    background: rgba(255,255,255,0.92);
+    color: #222;
+  }
+  #submitScoreBtn {
+    padding: 10px 18px;
+    font-size: 15px;
+    font-weight: bold;
+    border: none;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #2ecc71, #27ae60);
+    color: #fff;
+    cursor: pointer;
+    min-height: 40px;
+  }
+  #submitScoreBtn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  #leaderboardPanel {
+    margin-top: 18px;
+    width: min(320px, 84vw);
+    background: rgba(0,0,0,0.28);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-sizing: border-box;
+  }
+  #lbTitle {
+    font-size: 15px;
+    font-weight: bold;
+    margin-bottom: 8px;
+    opacity: 0.95;
+  }
+  #leaderboardList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 34vh;
+    overflow-y: auto;
+  }
+  #leaderboardList li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 2px;
+    font-size: 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  #leaderboardList li:last-child { border-bottom: none; }
+  #leaderboardList .lbRank {
+    width: 26px;
+    flex-shrink: 0;
+    text-align: center;
+    font-weight: bold;
+    opacity: 0.9;
+  }
+  #leaderboardList .lbName {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #leaderboardList .lbScore {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.9;
+  }
+  #leaderboardList .lbEmpty {
+    justify-content: center;
+    opacity: 0.6;
+    border-bottom: none;
+  }
+  #clearBoardBtn {
+    margin-top: 10px;
+    width: 100%;
+    padding: 8px;
+    font-size: 12px;
+    border: 1px solid rgba(255,255,255,0.35);
+    border-radius: 8px;
+    background: transparent;
+    color: rgba(255,255,255,0.75);
+    cursor: pointer;
+    min-height: 32px;
+  }
+  #clearBoardBtn:active { background: rgba(255,255,255,0.12); }
 
   /* 極窄螢幕（小型手機直向）微調 */
   @media (max-width: 360px) {
@@ -109,6 +214,7 @@
 
   /* 橫向手機：畫面矮，overlay 文字與間距壓縮，避免溢出 */
   @media (orientation: landscape) and (max-height: 480px) {
+    #overlay { justify-content: flex-start; padding-top: max(16px, var(--sat)); }
     #overlay h1 { font-size: clamp(18px, 5vw, 24px); margin-bottom: 4px; }
     #overlay p { font-size: 12px; margin: 3px 0; }
     #overlay button { margin-top: 10px; padding: 8px 22px; font-size: 14px; }
@@ -116,6 +222,10 @@
     #ui { top: max(6px, var(--sat)); }
     #score { font-size: 16px; }
     #best { font-size: 11px; }
+    #scoreEntryRow { margin-top: 10px; }
+    #leaderboardPanel { margin-top: 10px; padding: 8px 10px; }
+    #leaderboardList { max-height: 22vh; }
+    #leaderboardList li { font-size: 12px; padding: 3px 2px; }
   }
 
   /* 平板以上：放大文字與按鈕，行寬也稍微收窄以利閱讀 */
@@ -142,10 +252,21 @@
 <div id="hint">按住畫面射出蜘蛛絲擺盪，放開手指飛越下一棟大樓</div>
 
 <div id="overlay">
-  <h1>蜘蛛人擺盪過城市</h1>
-  <p>按住畫面射出蜘蛛絲，順著擺盪的力道放開手指起跳</p>
-  <p>落在下一棟大樓上才能存活，掉進縫隙就結束囉</p>
-  <button id="startBtn">開始遊戲</button>
+  <h1 id="ovTitle">蜘蛛人擺盪過城市</h1>
+  <p id="ovSub">按住畫面射出蜘蛛絲，順著擺盪的力道放開手指起跳<br>落在下一棟大樓上才能存活，掉進縫隙就結束囉</p>
+
+  <div id="scoreEntryRow" class="hidden">
+    <input id="nameInput" type="text" maxlength="8" placeholder="輸入名字（最多8字）" autocomplete="off">
+    <button id="submitScoreBtn" type="button">登錄</button>
+  </div>
+
+  <div id="leaderboardPanel">
+    <div id="lbTitle">🏆 排行榜 TOP 10</div>
+    <ol id="leaderboardList"></ol>
+    <button id="clearBoardBtn" type="button">清除排行榜</button>
+  </div>
+
+  <button id="startBtn" type="button">開始遊戲</button>
 </div>
 
 <script>
@@ -453,6 +574,102 @@ window.addEventListener('error', function (e) {
     }
   }
 
+  // ---------- 排行榜 ----------
+  const LB_LOCAL_KEY = 'spiderswing_leaderboard_local';
+  const LB_MAX_KEEP = 50;
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function getLocalLeaderboard() {
+    try {
+      const raw = localStorage.getItem(LB_LOCAL_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) { return []; }
+  }
+
+  function addLocalScore(name, score) {
+    let list = getLocalLeaderboard();
+    list.push({ name: name, score: score });
+    list.sort(function (a, b) { return b.score - a.score; });
+    list = list.slice(0, LB_MAX_KEEP);
+    try { localStorage.setItem(LB_LOCAL_KEY, JSON.stringify(list)); } catch (e) {}
+    return list;
+  }
+
+  function clearLocalLeaderboard() {
+    try { localStorage.removeItem(LB_LOCAL_KEY); } catch (e) {}
+    return [];
+  }
+
+  // 這些函式會先嘗試向 ESP8266 的 /api/* 端點請求（真機部署時會成功）。
+  // 若失敗（例如本機用 file:// 直接雙擊打開，沒有伺服器可連），
+  // 自動改用瀏覽器 localStorage 做離線模擬，方便在電腦上先測試流程。
+  async function apiGetLeaderboard() {
+    try {
+      const res = await fetch('/api/leaderboard', { cache: 'no-store' });
+      if (!res.ok) throw new Error('bad status');
+      return await res.json();
+    } catch (e) {
+      return getLocalLeaderboard();
+    }
+  }
+
+  async function apiSubmitScore(name, score) {
+    try {
+      const res = await fetch('/api/score', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'name=' + encodeURIComponent(name) + '&score=' + encodeURIComponent(score)
+      });
+      if (!res.ok) throw new Error('bad status');
+      return await res.json();
+    } catch (e) {
+      return addLocalScore(name, score);
+    }
+  }
+
+  async function apiClearLeaderboard() {
+    try {
+      const res = await fetch('/api/clear', { method: 'POST' });
+      if (!res.ok) throw new Error('bad status');
+      return await res.json();
+    } catch (e) {
+      return clearLocalLeaderboard();
+    }
+  }
+
+  function renderLeaderboard(list) {
+    const ol = document.getElementById('leaderboardList');
+    ol.innerHTML = '';
+    if (!list || list.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'lbEmpty';
+      li.textContent = '目前還沒有紀錄';
+      ol.appendChild(li);
+      return;
+    }
+    const medals = ['🥇', '🥈', '🥉'];
+    list.slice(0, 10).forEach(function (entry, i) {
+      const li = document.createElement('li');
+      const rank = medals[i] || (i + 1) + '.';
+      li.innerHTML =
+        '<span class="lbRank">' + rank + '</span>' +
+        '<span class="lbName">' + escapeHtml(entry.name) + '</span>' +
+        '<span class="lbScore">' + entry.score + ' m</span>';
+      ol.appendChild(li);
+    });
+  }
+
+  async function refreshLeaderboard() {
+    const list = await apiGetLeaderboard();
+    renderLeaderboard(list);
+    return list;
+  }
+
   function finalizeScore() {
     if (distance > best) {
       best = distance;
@@ -460,7 +677,18 @@ window.addEventListener('error', function (e) {
     }
     bestEl.textContent = '最佳：' + best + ' m';
     showOverlay('墜落了！', '距離：' + distance + ' m　最佳：' + best + ' m', '再玩一次');
+
+    // 自動彈出登錄名字欄位
+    const entryRow = document.getElementById('scoreEntryRow');
+    const nameInput = document.getElementById('nameInput');
+    const submitBtn = document.getElementById('submitScoreBtn');
+    entryRow.classList.remove('hidden');
+    nameInput.value = '';
+    submitBtn.disabled = false;
+    refreshLeaderboard();
+    setTimeout(function () { nameInput.focus(); }, 50);
   }
+
 
   // ---------- 繪圖 ----------
   function drawSkylineBackdrop() {
@@ -615,22 +843,46 @@ window.addEventListener('error', function (e) {
   }
 
   function showOverlay(title, sub, btnText) {
-    overlay.querySelector('h1').textContent = title;
-    const p = overlay.querySelector('p');
-    p.textContent = sub;
-    // 移除多餘段落
-    Array.from(overlay.querySelectorAll('p')).slice(1).forEach(el => el.remove());
+    document.getElementById('ovTitle').textContent = title;
+    document.getElementById('ovSub').textContent = sub;
     startBtn.textContent = btnText;
     overlay.classList.remove('hidden');
   }
 
   startBtn.addEventListener('click', function () {
     overlay.classList.add('hidden');
+    document.getElementById('scoreEntryRow').classList.add('hidden');
     initGame();
     lastTime = 0;
   });
 
+  document.getElementById('submitScoreBtn').addEventListener('click', async function () {
+    const nameInput = document.getElementById('nameInput');
+    let name = nameInput.value.trim();
+    if (!name) name = '玩家';
+    name = name.slice(0, 8);
+    this.disabled = true;
+    const list = await apiSubmitScore(name, distance);
+    renderLeaderboard(list);
+    document.getElementById('scoreEntryRow').classList.add('hidden');
+  });
+
+  document.getElementById('nameInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      document.getElementById('submitScoreBtn').click();
+    }
+  });
+
+  document.getElementById('clearBoardBtn').addEventListener('click', async function () {
+    if (!confirm('確定要清除排行榜所有紀錄嗎？此動作無法復原。')) return;
+    this.disabled = true;
+    const list = await apiClearLeaderboard();
+    renderLeaderboard(list);
+    this.disabled = false;
+  });
+
   bestEl.textContent = '最佳：' + best + ' m';
+  refreshLeaderboard();
   requestAnimationFrame(loop);
 })();
 </script>
