@@ -324,6 +324,9 @@ window.addEventListener('error', function (e) {
   const PLAYER_RADIUS = 10;
   const GROUND_Y_OFFSET = 60;    // 建築物底部離畫面底部
   const CAM_LERP = 0.12;
+  const BOOST_RADIUS = 14;       // 加成道具碰撞半徑
+  const BOOST_SPEED_MULT = 1.4;  // 拾取瞬間的速度倍率
+  const BOOST_GLOW_TIME = 1.2;   // 拾取後光暈拖尾持續秒數
 
   // ---------- 狀態 ----------
   let state = 'menu'; // menu | ready | swinging | flying | dead
@@ -334,8 +337,10 @@ window.addEventListener('error', function (e) {
   let best = 0;
   try { best = parseFloat(localStorage.getItem('spiderswing_best') || '0'); } catch (e) { best = 0; }
 
-  let player = { x: 0, y: 0, vx: 0, vy: 0, angle: 0 };
+  let player = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, boostGlow: 0 };
   let rope = { anchorX: 0, anchorY: 0, length: 0, angle: 0, angVel: 0, active: false };
+  let boosts = []; // 速度加成道具 {x, y, collected}
+  let boostPopup = { timer: 0, x: 0, y: 0 }; // "SPEED BOOST!" 浮字提示
 
   let pointerDown = false;
   let lastTime = 0;
@@ -368,6 +373,8 @@ window.addEventListener('error', function (e) {
 
   function initGame() {
     buildings = [];
+    boosts = [];
+    boostPopup.timer = 0;
     distance = 0;
     let startX = 0;
     // 起始平台，寬一點方便站
@@ -381,6 +388,7 @@ window.addEventListener('error', function (e) {
     player.vx = 0;
     player.vy = 0;
     player.angle = 0;
+    player.boostGlow = 0;
 
     rope.active = false;
     state = 'ready';
@@ -402,6 +410,16 @@ window.addEventListener('error', function (e) {
         color: buildingColor(idx + i),
         scored: false
       });
+
+      // 空隙夠大時，有機率在空中放一個速度加成道具，擺盪/飛行時可順路撿
+      if (gap > 130 && Math.random() < 0.5) {
+        boosts.push({
+          x: x + width + gap / 2,
+          y: groundYFor({ height: height }) - 120 - Math.random() * 50,
+          collected: false
+        });
+      }
+
       x += width + gap;
     }
     return x;
@@ -531,6 +549,11 @@ window.addEventListener('error', function (e) {
       player.angle = Math.atan2(player.vy, player.vx) * 0.6;
     }
 
+    // 碰撞檢查：速度加成道具（擺盪或飛行中皆可撿）
+    checkBoosts();
+    if (player.boostGlow > 0) player.boostGlow = Math.max(0, player.boostGlow - dt);
+    if (boostPopup.timer > 0) boostPopup.timer = Math.max(0, boostPopup.timer - dt);
+
     // 碰撞檢查：與建築物頂部
     checkLanding();
 
@@ -551,6 +574,32 @@ window.addEventListener('error', function (e) {
     ensureBuildingsAhead();
 
     scoreEl.textContent = '距離：' + distance + ' m';
+  }
+
+  function checkBoosts() {
+    if (state !== 'flying' && state !== 'flying-start' && state !== 'swinging') return;
+    for (const bst of boosts) {
+      if (bst.collected) continue;
+      const dx = bst.x - player.x;
+      const dy = bst.y - player.y;
+      if (dx * dx + dy * dy <= (BOOST_RADIUS + PLAYER_RADIUS) * (BOOST_RADIUS + PLAYER_RADIUS)) {
+        bst.collected = true;
+        applyBoost();
+      }
+    }
+  }
+
+  function applyBoost() {
+    if (state === 'swinging' && rope.active) {
+      rope.angVel *= BOOST_SPEED_MULT;
+    } else {
+      player.vx *= BOOST_SPEED_MULT;
+      player.vy *= BOOST_SPEED_MULT;
+    }
+    player.boostGlow = BOOST_GLOW_TIME;
+    boostPopup.timer = BOOST_GLOW_TIME;
+    boostPopup.x = player.x;
+    boostPopup.y = player.y - 40;
   }
 
   function checkLanding() {
@@ -735,6 +784,66 @@ window.addEventListener('error', function (e) {
     }
   }
 
+  function drawBoosts() {
+    const t = performance.now() * 0.004;
+    for (const bst of boosts) {
+      if (bst.collected) continue;
+      const sx = bst.x - camX;
+      const sy = bst.y - camY + Math.sin(t + bst.x * 0.05) * 4; // 上下輕微浮動
+      if (sx < -40 || sx > W + 40) continue;
+
+      const pulse = 0.85 + Math.sin(t * 2 + bst.x * 0.1) * 0.15;
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      // 外圈黃色光暈
+      const glowR = 15 * pulse;
+      const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
+      grad.addColorStop(0, 'rgba(255, 235, 130, 0.55)');
+      grad.addColorStop(1, 'rgba(255, 235, 130, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 閃電圖示
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#ffd23f';
+      ctx.strokeStyle = '#c9891a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-1, -10);
+      ctx.lineTo(4, -1);
+      ctx.lineTo(0, -1);
+      ctx.lineTo(3, 10);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(-1, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  function drawBoostPopup() {
+    if (boostPopup.timer <= 0) return;
+    const alpha = Math.min(1, boostPopup.timer / BOOST_GLOW_TIME);
+    const riseUp = (1 - alpha) * 24;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffd23f';
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.lineWidth = 3;
+    ctx.font = 'bold 15px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    const px = boostPopup.x - camX;
+    const py = boostPopup.y - camY - riseUp;
+    ctx.strokeText('⚡ 速度加成！', px, py);
+    ctx.fillText('⚡ 速度加成！', px, py);
+    ctx.restore();
+  }
+
   function drawRope() {
     if (!rope.active) return;
     ctx.save();
@@ -766,6 +875,38 @@ window.addEventListener('error', function (e) {
     ctx.restore();
   }
 
+  // 單顆杏仁形眼罩：白底、黑色描邊、內部放射狀網紋線
+  function drawSpiderEye(cx, cy, dir) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(dir * 0.35); // 傾斜角度，做出招牌杏仁眼造型
+    ctx.fillStyle = '#f5f5f0';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 2.7, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 放射狀網紋線，裁切在杏仁形狀內
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 2.7, 1.6, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(20,20,20,0.65)';
+    ctx.lineWidth = 0.35;
+    const rays = 8;
+    for (let i = 0; i < rays; i++) {
+      const ang = (i / rays) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(ang) * 4, Math.sin(ang) * 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
   function drawPlayer() {
     const px = player.x - camX;
     const py = player.y - camY;
@@ -773,23 +914,81 @@ window.addEventListener('error', function (e) {
     ctx.translate(px, py);
     ctx.rotate(player.angle);
 
-    // 身體（紅衣藍褲的簡化人形，呼應截圖）
-    ctx.strokeStyle = '#1b1b1b';
-    ctx.lineWidth = 3;
+    // 拾取速度加成後的短暫光暈＋拖尾效果
+    if (player.boostGlow > 0) {
+      const glowA = player.boostGlow / BOOST_GLOW_TIME;
+      ctx.save();
+      ctx.globalAlpha = glowA * 0.6;
+      const glowGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
+      glowGrad.addColorStop(0, 'rgba(255, 220, 90, 0.8)');
+      glowGrad.addColorStop(1, 'rgba(255, 220, 90, 0)');
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
 
-    // 頭
-    ctx.fillStyle = '#c0392b';
+      // 向後（本地座標 -x 方向）拉出的加速拖尾線條
+      ctx.strokeStyle = 'rgba(255, 210, 63, ' + (glowA * 0.85) + ')';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const oy = -10 + i * 10;
+        ctx.beginPath();
+        ctx.moveTo(-14, oy);
+        ctx.lineTo(-14 - 16 * glowA, oy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 身體（左右漸層紅：暗紅→亮紅，做出立體感）
+    const bodyGrad = ctx.createLinearGradient(-5, 0, 5, 0);
+    bodyGrad.addColorStop(0, '#7a1c1c');
+    bodyGrad.addColorStop(1, '#ff4d4d');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#1b1b1b';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-5, -11);
+    ctx.lineTo(5, -11);
+    ctx.lineTo(4, 6);
+    ctx.lineTo(-4, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 胸口交叉蜘蛛網紋細節（裁切在軀幹範圍內）
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-5, -11);
+    ctx.lineTo(5, -11);
+    ctx.lineTo(4, 6);
+    ctx.lineTo(-4, 6);
+    ctx.closePath();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    for (let i = -10; i <= 10; i += 3) {
+      ctx.moveTo(i, -14);
+      ctx.lineTo(i + 12, 9);
+      ctx.moveTo(i, 9);
+      ctx.lineTo(i + 12, -14);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 頭部底色
+    ctx.fillStyle = '#7a1c1c';
+    ctx.strokeStyle = '#1b1b1b';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(0, -18, 7, 0, Math.PI * 2);
     ctx.fill();
-
-    // 身體(紅)
-    ctx.strokeStyle = '#c0392b';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(0, -11);
-    ctx.lineTo(0, 6);
     ctx.stroke();
+
+    // 招牌白色杏仁形眼罩 x2（黑色描邊＋放射狀網紋）
+    drawSpiderEye(-2.6, -18.6, 1);
+    drawSpiderEye(2.6, -18.6, -1);
 
     // 手臂舉起抓繩
     ctx.strokeStyle = '#c0392b';
@@ -803,7 +1002,16 @@ window.addEventListener('error', function (e) {
     ctx.lineTo(10, -14);
     ctx.stroke();
 
-    // 腿(藍)
+    // 手腕射網器（小圓點示意）
+    ctx.fillStyle = '#161616';
+    ctx.beginPath();
+    ctx.arc(-14, -22, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(10, -14, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 腿(藍)：主線 + 細線高光，不再是單一顏色粗線
     ctx.strokeStyle = '#1f3a93';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -815,6 +1023,17 @@ window.addEventListener('error', function (e) {
     ctx.lineTo(9, 20);
     ctx.stroke();
 
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-1, 7);
+    ctx.lineTo(-7.5, 19);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1, 7);
+    ctx.lineTo(7.5, 19);
+    ctx.stroke();
+
     ctx.restore();
   }
 
@@ -823,9 +1042,11 @@ window.addEventListener('error', function (e) {
     drawSkylineBackdrop();
     drawGround();
     drawBuildings();
+    drawBoosts();
     drawAimLine();
     drawRope();
     drawPlayer();
+    drawBoostPopup();
   }
 
   // ---------- 主迴圈 ----------
